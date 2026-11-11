@@ -25,7 +25,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .paths import AppPaths
@@ -117,6 +117,12 @@ class RuntimeSettings(BaseSettings):
     shutdown_grace_seconds: float = Field(default=3.0, description="退出时等待后端收敛的秒数")
 
 
+def _minimized_position(x: int | None, y: int | None) -> bool:
+    # Windows uses (-32000, -32000) as a minimized-window placeholder.
+    # Ordinary negative coordinates are valid on monitors left of the primary one.
+    return any(value is not None and value <= -30000 for value in (x, y))
+
+
 class WindowState(BaseModel):
     """窗口几何状态 —— 独立成模型便于未来支持多显示器记忆。"""
 
@@ -125,6 +131,12 @@ class WindowState(BaseModel):
     x: int | None = None
     y: int | None = None
     maximized: bool = False
+
+    @model_validator(mode="after")
+    def restore_visible_position(self) -> WindowState:
+        if _minimized_position(self.x, self.y):
+            self.x = self.y = None  # Let the desktop backend center a legacy broken position.
+        return self
 
 
 class UserPreferences(BaseModel):
@@ -233,6 +245,8 @@ class ConfigStore:
         maximized: bool | None = None,
     ) -> None:
         """更新窗口几何（关闭窗口时调用一次，避免拖动过程中频繁落盘）。"""
+        if _minimized_position(x, y):
+            return  # Retain the last usable size and position instead of the minimized rectangle.
         with self._lock:
             current = self._prefs.window.model_dump()
             for key, value in (

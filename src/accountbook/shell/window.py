@@ -85,6 +85,7 @@ class WebViewShell(ShellAdapter):
     def __init__(self, ctx: AppContext, settings: RuntimeSettings, url: str, *, hidden: bool = False) -> None:
         super().__init__(ctx, settings, url)
         self._closing_saved = False
+        self._minimized = False
         self._hidden = hidden
 
     # ---- 生命周期 -----------------------------------------------------------
@@ -127,6 +128,8 @@ class WebViewShell(ShellAdapter):
         assert self._window is not None
         self._window.events.closing += self._on_closing
         self._window.events.closed += self._on_closed
+        self._window.events.minimized += self._on_minimized
+        self._window.events.restored += self._on_restored
 
         # 把外壳注册进上下文，后端接口随后即可反向操作窗口（主题同步、托盘唤起）
         self.ctx.bind_shell(self)
@@ -232,13 +235,19 @@ class WebViewShell(ShellAdapter):
             _logger.debug("设置窗口标题失败：%s", exc)
 
     # ---- 窗口几何持久化 -----------------------------------------------------
+    def _on_minimized(self) -> None:
+        self._minimized = True
+
+    def _on_restored(self) -> None:
+        self._minimized = False
+
     def _on_closing(self) -> None:
         """关闭前保存窗口几何。
 
         只在 closing 时保存一次（而不是监听每次 resize）：
         拖动窗口会触发大量事件，频繁写 config.json 既无必要也增加损坏风险。
         """
-        if self._closing_saved:
+        if self._closing_saved or self._minimized:
             return
         self._closing_saved = True
         window = self._window
