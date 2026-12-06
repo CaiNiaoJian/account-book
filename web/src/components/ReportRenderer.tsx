@@ -156,7 +156,7 @@ function chartOption(block: ReportBlock, formatValue: (value: unknown) => string
 function MetricCard({ item }: { item: ReportMetric }) {
   const { preferences } = usePreferences()
   const value =
-    item.kind === 'money'
+    (item.kind === 'money' ? item.value_minor : item.value) == null ? '—' : item.kind === 'money'
       ? displayMinor(item.value_minor ?? 0, 'CNY', preferences.privacy_mode)
       : item.kind === 'percent'
         ? `${((item.value ?? 0) * 100).toFixed(1)}%`

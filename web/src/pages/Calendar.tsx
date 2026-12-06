@@ -314,8 +314,8 @@ export function CalendarPage() {
         <div className="rounded-ab-sm bg-negative/10 px-3 py-2 text-ab-footnote text-negative">{error}</div>
       ) : null}
 
-      {/* 热力图 */}
-      <Card>
+      {/* Responsive year overview keeps the main heatmap prominent. */}
+      <Card className="flex min-h-[clamp(260px,43vh,420px)] flex-col justify-center">
         {loading ? (
           <Skeleton className="h-32 w-full" />
         ) : (
@@ -327,32 +327,32 @@ export function CalendarPage() {
                 现在用同样的 7 行 × 11px + 3px 间距，并补上与月份标签等高的上边距。 */}
             <div
               className="mt-[16px] text-ab-caption2 text-label-3"
-              style={{ display: 'grid', gridTemplateRows: 'repeat(7, 11px)', gap: 3 }}
+              style={{ display: 'grid', gridTemplateRows: 'repeat(7, clamp(18px, 3.2vh, 32px))', gap: 4 }}
             >
               {[0, 1, 2, 3, 4, 5, 6].map((row) => (
-                <span key={row} className="leading-[11px]">
+                <span key={row} className="flex items-center">
                   {row % 2 === 1 ? weekdayShort(new Date(2024, 0, 7 + row)) : ''}
                 </span>
               ))}
             </div>
 
             <div className="min-w-0 flex-1 overflow-x-auto">
-              <div ref={gridRef} className="relative inline-block">
+              <div ref={gridRef} className="relative w-full min-w-[700px]">
                 {/* 月份标签 */}
                 <div className="relative mb-1 h-3">
                   {monthLabels.map((label) => (
                     <span
                       key={`${label.index}-${label.month}`}
                       className="absolute text-ab-caption2 text-label-3"
-                      style={{ left: label.index * 14 }}
+                      style={{ left: `${(label.index / Math.max(weeks.length, 1)) * 100}%` }}
                     >
                       {label.month}月
                     </span>
                   ))}
                 </div>
-                <div className="flex gap-[3px]">
+                <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${weeks.length}, minmax(0, 1fr))` }}>
                   {weeks.map((column, columnIndex) => (
-                    <div key={columnIndex} className="flex flex-col gap-[3px]">
+                    <div key={columnIndex} className="flex flex-col gap-1">
                       {column.map((day, rowIndex) =>
                         day ? (
                           <button
@@ -377,7 +377,7 @@ export function CalendarPage() {
                                 animationDelay: `${Math.min(600, columnIndex * 8)}ms`,
                               } as React.CSSProperties
                             }
-                            className={`relative h-[11px] w-[11px] rounded-[3px] transition-transform hover:scale-[1.35] ${
+                            className={`relative h-[clamp(18px,3.2vh,32px)] w-full rounded-[4px] transition-transform hover:scale-[1.35] ${
                               selected === day.date ? 'ring-2 ring-accent' : ''
                             }`}
                           >
@@ -398,7 +398,7 @@ export function CalendarPage() {
                             ) : null}
                           </button>
                         ) : (
-                          <span key={`pad-${columnIndex}-${rowIndex}`} className="h-[11px] w-[11px]" />
+                          <span key={`pad-${columnIndex}-${rowIndex}`} className="h-[clamp(18px,3.2vh,32px)] w-full" />
                         ),
                       )}
                     </div>

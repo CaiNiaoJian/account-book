@@ -12,13 +12,16 @@
  *   过长的转场会让"点一下卡一下"，对高频记账场景是负体验。
  */
 
-import { AnimatePresence, motion } from 'framer-motion'
-import { useEffect, useMemo } from 'react'
+import { motion } from 'framer-motion'
+import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate, useOutlet } from 'react-router-dom'
 
 import { pageVariants } from '@/design/motion'
 import { useI18n } from '@/i18n'
 import { LedgerLoadNotice } from '@/features/ledger/LoadNotice'
+import { QuickAddDialog } from '@/features/ledger/TransactionForms'
+import { QUICK_ADD_EVENT, TRANSACTION_SAVED_EVENT } from '@/features/ledger/quickAdd'
+import { useLedger } from '@/features/ledger/store'
 import { findNavItemByPath } from './navigation'
 import { usePreferences } from './preferences'
 import { Sidebar } from './Sidebar'
@@ -80,6 +83,17 @@ export function AppShell() {
   const location = useLocation()
   const outlet = useOutlet()
   const { preferences, update } = usePreferences()
+  const navigate = useNavigate()
+  const { refresh } = useLedger()
+  const [quickAddOpen, setQuickAddOpen] = useState(false)
+  useEffect(() => {
+    setQuickAddOpen(location.pathname === '/quick-add')
+  }, [location.pathname, location.key])
+  useEffect(() => {
+    const open = () => setQuickAddOpen(true)
+    window.addEventListener(QUICK_ADD_EVENT, open)
+    return () => window.removeEventListener(QUICK_ADD_EVENT, open)
+  }, [])
 
   // 当前路由对应的模块元信息（标题与阶段徽标从导航清单派生，避免两处维护）
   const current = useMemo(() => findNavItemByPath(location.pathname), [location.pathname])
@@ -90,7 +104,7 @@ export function AppShell() {
     <div className="flex h-full w-full overflow-hidden bg-bg">
       <Sidebar collapsed={preferences.sidebar_collapsed} />
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div id="ab-workspace" className="flex min-w-0 flex-1 flex-col">
         <TopBar
           title={title}
           phase={phase}
@@ -100,20 +114,25 @@ export function AppShell() {
 
         <main id="ab-main" className="flex-1 overflow-y-auto overflow-x-hidden">
           <LedgerLoadNotice />
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={location.pathname}
-              variants={pageVariants}
-              initial="initial"
-              animate="animate"
-              exit="exit"
-              className="mx-auto w-full max-w-[1180px] px-7 py-6"
-            >
-              {outlet}
-            </motion.div>
-          </AnimatePresence>
+          {/* Replace the page immediately: rapid sidebar navigation must not wait on a stale exit animation. */}
+          <motion.div
+            key={location.pathname}
+            variants={pageVariants}
+            initial="initial"
+            animate="animate"
+            className="mx-auto w-full max-w-[1180px] px-7 py-6"
+          >
+            {outlet}
+          </motion.div>
         </main>
       </div>
+      <QuickAddDialog open={quickAddOpen} onClose={() => {
+        setQuickAddOpen(false)
+        if (location.pathname === '/quick-add') navigate('/transactions', { replace: true })
+      }} onSaved={() => {
+        void refresh()
+        window.dispatchEvent(new Event(TRANSACTION_SAVED_EVENT))
+      }} />
     </div>
   )
 }

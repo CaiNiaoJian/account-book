@@ -223,6 +223,7 @@ export function QuickAddDialog({ open, onClose, onSaved }: QuickAddDialogProps) 
   const controller = useTransactionDraft()
   const { draft, setDraft, busy, error, canSubmit, submit } = controller
   const [amountText, setAmountText] = useState('')
+  const [categoryBusy, setCategoryBusy] = useState(false)
   // 模板与解析：把"每天都要记的那几笔"变成一次点击。
   // 模板按最常用排序（服务端已排好），因此这里不再排序。
   const [templates, setTemplates] = useState<Awaited<ReturnType<typeof api.templates>>>([])
@@ -291,8 +292,6 @@ export function QuickAddDialog({ open, onClose, onSaved }: QuickAddDialogProps) 
 
   useEffect(() => {
     if (open) {
-      setAmountText('')
-      setDraft((previous) => ({ ...previous, amountMinor: null, payee: '', note: '', splits: [] }))
       // 焦点落到金额框：用户打开快捷记账后想做的第一件事就是输金额
       requestAnimationFrame(() => amountRef.current?.focus())
     }
@@ -310,12 +309,19 @@ export function QuickAddDialog({ open, onClose, onSaved }: QuickAddDialogProps) 
   }
 
   const save = async () => {
+    if (categoryBusy) return
     const created = await submit({ onDone: () => onSaved?.() })
-    if (created) onClose()
+    if (created) {
+      setAmountText('')
+      setParseText('')
+      setParseNote('')
+      onClose()
+    }
   }
 
   return (
     <Modal
+      scope="content"
       open={open}
       title={t('ledger.quickAdd')}
       onClose={onClose}
@@ -328,7 +334,7 @@ export function QuickAddDialog({ open, onClose, onSaved }: QuickAddDialogProps) 
           <button
             type="button"
             className="ab-btn-primary"
-            disabled={busy || !canSubmit}
+            disabled={busy || categoryBusy || !canSubmit}
             onClick={() => void save()}
           >
             <Icon name="check" size={14} />
@@ -337,7 +343,7 @@ export function QuickAddDialog({ open, onClose, onSaved }: QuickAddDialogProps) 
         </>
       }
     >
-      <div className="space-y-3.5">
+      <fieldset disabled={busy} className="min-w-0 space-y-3.5">
         <LedgerLoadNotice inline />
         {/* 模板与文本解析 */}
         <div className="space-y-2">
@@ -497,10 +503,12 @@ export function QuickAddDialog({ open, onClose, onSaved }: QuickAddDialogProps) 
             <label className="ab-field-label">{t('ledger.category')}</label>
             <div className="max-h-52 overflow-y-auto rounded-ab-sm border border-separator/60 p-1.5">
               <CategoryPicker
+                allowCreate
+                onCreatingChange={setCategoryBusy}
                 compact
                 kind={draft.type === 'income' ? 'income' : 'expense'}
                 value={draft.categoryId}
-                onChange={(categoryId) => setDraft((previous) => ({ ...previous, categoryId }))}
+                onChange={(categoryId) => setDraft((previous) => previous.type === draft.type ? { ...previous, categoryId } : previous)}
               />
             </div>
           </div>
@@ -547,7 +555,7 @@ export function QuickAddDialog({ open, onClose, onSaved }: QuickAddDialogProps) 
         {error ? (
           <div className="rounded-ab-sm bg-negative/10 px-3 py-2 text-ab-footnote text-negative">{error}</div>
         ) : null}
-      </div>
+      </fieldset>
     </Modal>
   )
 }

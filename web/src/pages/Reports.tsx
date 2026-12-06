@@ -23,7 +23,7 @@ import { useI18n } from '@/i18n'
 import { api, ApiError, type ReportDocument, type ReportKind } from '@/lib/api'
 import { displayMinor, localDayKey } from '@/lib/format'
 
-const KINDS: ReportKind[] = ['daily', 'weekly', 'monthly', 'yearly', 'custom']
+const KINDS: ReportKind[] = ['daily', 'weekly', 'monthly', 'quarterly', 'yearly', 'custom']
 
 function defaultCustomRange(): { start: string; end: string } {
   const today = new Date()
@@ -92,7 +92,7 @@ function drawSummary(document: ReportDocument, privacyMode: boolean): HTMLCanvas
       item.tone === 'positive' ? positive : item.tone === 'negative' ? negative : label
     ctx.font = `600 24px ${font}`
     const value =
-      item.kind === 'money'
+      (item.kind === 'money' ? item.value_minor : item.value) == null ? '—' : item.kind === 'money'
         ? displayMinor(item.value_minor ?? 0, 'CNY', privacyMode)
         : item.kind === 'percent'
           ? `${((item.value ?? 0) * 100).toFixed(1)}%`
@@ -170,6 +170,9 @@ export function ReportsPage() {
   const { preferences } = usePreferences()
 
   const [kind, setKind] = useState<ReportKind>('monthly')
+  const [quarterYear, setQuarterYear] = useState(() => new Date().getFullYear())
+  const [quarter, setQuarter] = useState(() => Math.floor(new Date().getMonth() / 3) + 1)
+  const requestSequence = useRef(0)
   const [custom, setCustom] = useState(defaultCustomRange)
   const [document, setDocument] = useState<ReportDocument | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -179,19 +182,24 @@ export function ReportsPage() {
 
   const params = useMemo(() => {
     if (kind === 'custom') return { kind, start: custom.start, end: custom.end }
+    if (kind === 'quarterly') return { kind, start: `${quarterYear}-${String((quarter - 1) * 3 + 1).padStart(2, '0')}-01` }
     return { kind }
-  }, [kind, custom])
+  }, [kind, custom, quarterYear, quarter])
 
   const load = useCallback(async () => {
+    const sequence = ++requestSequence.current
     setLoading(true)
     try {
-      setDocument(await api.buildReport(params))
+      const next = await api.buildReport(params)
+      if (sequence !== requestSequence.current) return
+      setDocument(next)
       setError(null)
     } catch (cause) {
+      if (sequence !== requestSequence.current) return
       setError(cause instanceof ApiError ? cause.detail : String(cause))
       setDocument(null)
     } finally {
-      setLoading(false)
+      if (sequence === requestSequence.current) setLoading(false)
     }
   }, [params])
 
@@ -231,23 +239,24 @@ export function ReportsPage() {
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="text-ab-title3 font-semibold text-label">{t('reports.title')}</h1>
         <div className="ml-auto flex flex-wrap items-center gap-1.5" data-print-hide>
-          <button type="button" className="ab-btn-secondary" onClick={() => window.print()}>
+          <button type="button" className="ab-btn-secondary" disabled={loading || !document} onClick={() => window.print()}>
             <Icon name="note" size={13} />
             {t('ledgerPage.print')}
           </button>
-          <button type="button" className="ab-btn-secondary" onClick={() => download('markdown')}>
+          <button type="button" className="ab-btn-secondary" disabled={loading || !document} onClick={() => download('markdown')}>
             MD
           </button>
-          <button type="button" className="ab-btn-secondary" onClick={() => download('html')}>
+          <button type="button" className="ab-btn-secondary" disabled={loading || !document} onClick={() => download('html')}>
             HTML
           </button>
-          <button type="button" className="ab-btn-primary" onClick={() => download('pdf')}>
+          <button type="button" className="ab-btn-primary" disabled={loading || !document} onClick={() => download('pdf')}>
             PDF
           </button>
           <button
             type="button"
             className="ab-btn-secondary"
             title={t('reports.pngHint')}
+            disabled={loading || !document}
             onClick={exportPng}
           >
             {t('reports.pngSummary')}
@@ -269,6 +278,16 @@ export function ReportsPage() {
             </button>
           ))}
         </div>
+        {kind === 'quarterly' ? <div className="flex flex-wrap items-center gap-2" aria-label={t('reports.quarterSelect')}>
+          <select className="ab-input !w-auto" aria-label={t('reports.year')} value={quarterYear}
+            onChange={(event) => setQuarterYear(Number(event.target.value))}>
+            {Array.from({ length: 53 }, (_, index) => new Date().getFullYear() + 2 - index).map((year) =>
+              <option key={year} value={year}>{year}</option>)}
+          </select>
+          <div className="ab-segment">{[1, 2, 3, 4].map((item) =>
+            <button key={item} type="button" aria-pressed={quarter === item} data-active={quarter === item}
+              onClick={() => setQuarter(item)}>Q{item}</button>)}</div>
+        </div> : null}
         {kind === 'custom' ? (
           <div className="flex items-center gap-2">
             <input

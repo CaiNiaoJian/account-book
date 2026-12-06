@@ -431,7 +431,8 @@ class TestInclude:
 
     def test_section_keys_matches_buildable_sections(self, session) -> None:
         document = reports.build_report(session, kind="custom", start=WINDOW_START, end=TODAY)
-        assert set(reports.section_keys()) == {item["key"] for item in document["sections"]}
+        quarterly = reports.build_report(session, kind="quarterly", today=TODAY)
+        assert set(reports.section_keys()) == {item["key"] for item in document["sections"] + quarterly["sections"]}
 
 
 class TestPayrollSection:

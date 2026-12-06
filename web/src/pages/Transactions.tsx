@@ -19,7 +19,6 @@
 
 import { motion } from 'framer-motion'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
 
 import { Icon } from '@/components/Icon'
 import { Card, EmptyState, Kbd, Skeleton } from '@/components/ui'
@@ -36,7 +35,8 @@ import { usePreferences } from '@/app/preferences'
 
 import { CategoryBadge, MoneyText, Modal } from '@/features/ledger/parts'
 import { BatchEditDialog } from '@/features/ledger/BatchEditDialog'
-import { QuickAddDialog, TransactionEditor } from '@/features/ledger/TransactionForms'
+import { TransactionEditor } from '@/features/ledger/TransactionForms'
+import { requestQuickAdd, TRANSACTION_SAVED_EVENT } from '@/features/ledger/quickAdd'
 import { useLedger } from '@/features/ledger/store'
 
 type ViewMode = 'list' | 'timeline' | 'calendar'
@@ -73,8 +73,6 @@ export function TransactionsPage() {
   const { accounts, categoryById, tags, refresh } = useLedger()
   // 用 react-router 的 hook 而不是全局 location：后者在 SPA 里"恰好能用"，
   // 但一旦将来引入 basename 或内存路由就会悄悄失效
-  const location = useLocation()
-  const navigate = useNavigate()
 
   const [view, setView] = useState<ViewMode>('list')
   /**
@@ -102,7 +100,6 @@ export function TransactionsPage() {
   })
   const [editing, setEditing] = useState<Transaction | null>(null)
   const [editorOpen, setEditorOpen] = useState(false)
-  const [quickAddOpen, setQuickAddOpen] = useState(false)
   /**
    * 批量选择。用 Set 而不是数组：勾选/取消是热路径，
    * `includes` 在几百行时会变成明显的卡顿。
@@ -127,13 +124,6 @@ export function TransactionsPage() {
     setSelection(new Set())
   }, [])
 
-  // `/quick-add` 这个入口此前是坏的：导航点进去只是到了流水页，
-  // 对话框并不会打开。现在由页面读路径决定 —— 顺带让全局快捷键
-  // 只需要一次 navigate 就能唤起快捷记账。
-  const onQuickAddRoute = location.pathname === '/quick-add'
-  useEffect(() => {
-    if (onQuickAddRoute) setQuickAddOpen(true)
-  }, [onQuickAddRoute])
   const [deleting, setDeleting] = useState<Transaction | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -171,6 +161,9 @@ export function TransactionsPage() {
 
   useEffect(() => {
     void load()
+    const reload = () => void load()
+    window.addEventListener(TRANSACTION_SAVED_EVENT, reload)
+    return () => window.removeEventListener(TRANSACTION_SAVED_EVENT, reload)
   }, [load])
 
   // 日历视图只在需要时请求，且随月份变化重新拉取
@@ -270,7 +263,7 @@ export function TransactionsPage() {
       if (typing || event.metaKey || event.ctrlKey || event.altKey) return
       if (event.key === 'n') {
         event.preventDefault()
-        setQuickAddOpen(true)
+        requestQuickAdd()
       }
     }
     window.addEventListener('keydown', onKey)
@@ -329,7 +322,7 @@ export function TransactionsPage() {
           {t('ledger.includeTransfers')}
         </button>
 
-        <button type="button" className="ab-btn-primary" onClick={() => setQuickAddOpen(true)}>
+        <button type="button" className="ab-btn-primary" onClick={() => requestQuickAdd()}>
           <Icon name="plus" size={14} />
           {t('ledger.quickAdd')}
           <Kbd>N</Kbd>
@@ -443,7 +436,7 @@ export function TransactionsPage() {
             title={t('ledger.noTransactionsTitle')}
             body={t('ledger.noTransactionsBody')}
             action={
-              <button type="button" className="ab-btn-primary" onClick={() => setQuickAddOpen(true)}>
+              <button type="button" className="ab-btn-primary" onClick={() => requestQuickAdd()}>
                 <Icon name="plus" size={14} />
                 {t('ledger.quickAdd')}
               </button>
@@ -580,16 +573,6 @@ export function TransactionsPage() {
         }}
       />
 
-      <QuickAddDialog
-        open={quickAddOpen}
-        onClose={() => {
-          setQuickAddOpen(false)
-          // 关掉之后回到流水页：否则 URL 停在 /quick-add 上，
-          // 刷新或前进后退会把对话框又弹出来
-          if (onQuickAddRoute) navigate('/transactions', { replace: true })
-        }}
-        onSaved={() => void Promise.all([load(), refresh()])}
-      />
       <TransactionEditor
         open={editorOpen}
         transaction={editing}

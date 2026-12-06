@@ -307,6 +307,8 @@ export const enUS = {
     incomeCategories: 'Income',
     categoryCount: '{count} categories',
     newCategory: 'New category',
+    parentCategory: "Parent category",
+    rootCategory: "Top-level category",
     newChildCategory: 'New subcategory under “{parent}”',
     editCategory: 'Edit category',
     categoryName: 'Category name',
@@ -357,7 +359,7 @@ export const enUS = {
     noEntry: 'Nothing recorded',
     calendarHint: 'Darker means more spent that day; click a day to see its entries.',
     quickAdd: 'Quick add',
-    quickAddHint: 'Type the amount, press Enter to save',
+    quickAddHint: 'Type an amount, Enter to save; closing keeps this session draft',
     newTransaction: 'Detailed entry',
     editTransaction: 'Edit transaction',
     splitMode: 'Split',
@@ -760,14 +762,17 @@ export const enUS = {
     comparePrevious: 'Previous stretch',
   },
   metrics: {
+    scopeTitle: "Scope and example",
+    scopeBody: "Archived accounts remain included. Excluded accounts are omitted. Adjustments change net worth but are not income or expense. Internal transfers cancel; transfers across the included scope change net worth. Volume is income plus expense only.",
+    exampleBody: "Example (fictional): opening 100, income 20, expense 5 and an upward adjustment of 10 give closing net worth 125 and volume 25. If daily closes stay within 100–125, the high is 125 and low is 100, including the opening value.",
     loadFailed: 'Could not load indicator parameters',
     priceTitle: 'What each price means',
     priceIntro:
-      'All four prices come from end-of-day net worth: your total assets minus total liabilities at the close of that day.',
+      "Values use opening and daily closing balances of included net-worth accounts. This view aggregates CNY only, without adding other currencies.",
     price: {
       open: 'The closing net worth of the day before the period. Using this instead of the period\'s first close is what makes the body represent the whole period — otherwise a loss on Monday would vanish from a weekly candle.',
-      high: 'Highest end-of-day net worth within the period.',
-      low: 'Lowest end-of-day net worth within the period.',
+      high: "Maximum of the opening value and all daily closes.",
+      low: "Minimum of the opening value and all daily closes.",
       close: 'End-of-day net worth on the last day of the period.',
       volume: 'Total money moved within the period (income + expense). It is not a balance; it answers how much money moved.',
     },
@@ -777,7 +782,7 @@ export const enUS = {
     maWindows: 'MA windows',
     warmupLabel: 'Warm-up range: ',
     warmupBody:
-      '{bars} extra bars are loaded before indicators are computed, so MA60/MACD/RSI on the very first bar of the range are already converged. Without it that bar is really an MA60 of one sample — and the chart looks no different.',
+      "Up to {bars} historical bars are loaded before slicing to the selected range. A short ledger may still lack samples; indicators may stay blank, and convergence is not guaranteed.",
     rulesTitle: 'A few hard rules',
     rule: {
       clamp: 'Month-end dates are clamped to the last real day: "the 31st" lands on the 28th/29th in February rather than skipping the month.',
@@ -791,7 +796,7 @@ export const enUS = {
       estimate:
         'This is a net-worth chart, not a market chart: it reflects your total assets, not the price of any single investment.',
       noIntraday:
-        'The finest period is daily. An account book records what was spent on a given day; there is no intraday data and none should be invented.',
+        "The smallest candle period is a day. Wicks use opening and daily closes, not all transaction-level extrema. See calendar day details for individual changes.",
       noZeroBars:
         'Dates before the ledger begins get no candles. The daily cache fills in every day, so drawing them would show a run of zeros — which is the false claim that your net worth was zero back then.',
       notAdvice: 'Indicators are descriptive only and are not investment advice.',
@@ -1057,6 +1062,8 @@ export const enUS = {
     reconcileHint: 'The adjustment is recorded as an `adjust` entry: it changes the balance but not income/expense. Void that transaction to undo the reconciliation.',
   },
   reports: {
+    quarterSelect: "Select year and quarter",
+    year: "Year",
     title: 'Reports',
     kpis: 'Key metrics',
     notes: 'Method notes',
@@ -1066,6 +1073,7 @@ export const enUS = {
       daily: 'Daily',
       weekly: 'Weekly',
       monthly: 'Monthly',
+      quarterly: "Quarterly",
       yearly: 'Yearly',
       custom: 'Custom',
     },

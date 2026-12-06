@@ -2093,7 +2093,7 @@ export interface ReconcileResult {
   new_balance_minor: number
 }
 
-export type ReportKind = 'daily' | 'weekly' | 'monthly' | 'yearly' | 'custom'
+export type ReportKind = 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly' | 'custom'
 
 /** 报告里的一个块。**这是唯一的扩展点** —— 新增展示只需加一个块类型。 */
 export interface ReportBlock {

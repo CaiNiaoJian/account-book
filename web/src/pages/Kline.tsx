@@ -23,6 +23,8 @@ import { api, type KlinePeriod, type KlineResponse } from '@/lib/api'
 import { displayMinor, formatDayLabel } from '@/lib/format'
 import { moneyColors, resolveToken } from '@/design/tokens'
 import { usePreferences, useTheme } from '@/app/preferences'
+import { Modal } from '@/features/ledger/parts'
+import { MetricsPage } from './Metrics'
 
 
 const PERIODS: KlinePeriod[] = ['day', 'week', 'month', 'year']
@@ -33,6 +35,7 @@ const ZOOM_BY_PERIOD: Record<KlinePeriod, number> = { day: 90, week: 120, month:
 type Overlay = 'ma' | 'macd' | 'rsi' | 'drawdown'
 
 export function KlinePage() {
+  const [metricsOpen, setMetricsOpen] = useState(false)
   const { t } = useI18n()
   const { preferences } = usePreferences()
   // 涨跌配色必须听设置的：用户选了「绿涨红跌」，K 线还画成红涨绿跌
@@ -514,10 +517,13 @@ export function KlinePage() {
           ))}
         </div>
         <span className="text-ab-caption text-label-3">{t('kline.zoomHint', { count: ZOOM_BY_PERIOD[period] })}</span>
-        <a href="/metrics" className="ab-btn-ghost ml-auto">
+        <button type="button" onClick={() => setMetricsOpen(true)} className="ab-btn-ghost ml-auto">
           <Icon name="info" size={13} />
           {t('kline.metricsDoc')}
-        </a>
+        </button>
+        <Modal open={metricsOpen} onClose={() => setMetricsOpen(false)} title={t('kline.metricsDoc')} size="lg">
+          <MetricsPage />
+        </Modal>
         <Kbd>←</Kbd>
         <Kbd>→</Kbd>
       </div>

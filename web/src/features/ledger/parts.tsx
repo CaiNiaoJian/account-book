@@ -7,6 +7,7 @@
  */
 
 import { AnimatePresence, motion } from 'framer-motion'
+import { createPortal } from 'react-dom'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
 import { Icon } from '@/components/Icon'
@@ -67,6 +68,8 @@ interface ModalProps {
   footer?: ReactNode
   /** 宽度档位：sm 用于确认框，md 用于表单，lg 用于图标选择器 */
   size?: 'sm' | 'md' | 'lg'
+  /** Keep only the workspace modal; navigation remains available. */
+  scope?: 'window' | 'content'
 }
 
 const MODAL_WIDTH = { sm: 'max-w-sm', md: 'max-w-lg', lg: 'max-w-2xl' } as const
@@ -78,7 +81,15 @@ const MODAL_WIDTH = { sm: 'max-w-sm', md: 'max-w-lg', lg: 'max-w-2xl' } as const
  * 读屏软件、键盘 Tab 顺序、Esc 关闭都依赖这些标准属性。
  * Esc 与背景点击关闭是"弹层"这一交互的基本预期，缺一个都会让人恼火。
  */
-export function Modal({ open, title, onClose, children, footer, size = 'md' }: ModalProps) {
+export function Modal({ open, title, onClose, children, footer, size = 'md', scope = 'window' }: ModalProps) {
+  const { preferences } = usePreferences()
+  useEffect(() => {
+    if (!open || scope !== 'content') return
+    const workspace = document.getElementById('ab-workspace')
+    if (!workspace || workspace.hasAttribute('inert')) return
+    workspace.setAttribute('inert', '')
+    return () => workspace.removeAttribute('inert')
+  }, [open, scope])
   useEffect(() => {
     if (!open) return
     const onKey = (event: KeyboardEvent) => {
@@ -88,11 +99,12 @@ export function Modal({ open, title, onClose, children, footer, size = 'md' }: M
     return () => window.removeEventListener('keydown', onKey)
   }, [open, onClose])
 
-  return (
+  const dialog = (
     <AnimatePresence>
       {open ? (
         <motion.div
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={scope === 'content' ? { left: preferences.sidebar_collapsed ? 64 : 236 } : undefined}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -105,7 +117,7 @@ export function Modal({ open, title, onClose, children, footer, size = 'md' }: M
           />
           <motion.div
             role="dialog"
-            aria-modal="true"
+            aria-modal={scope === 'window' ? true : undefined}
             aria-label={title}
             className={`relative w-full ${MODAL_WIDTH[size]} ab-card overflow-hidden`}
             initial={{ opacity: 0, scale: 0.97, y: 8 }}
@@ -135,6 +147,9 @@ export function Modal({ open, title, onClose, children, footer, size = 'md' }: M
       ) : null}
     </AnimatePresence>
   )
+  // A page transition's transform must never become a fixed dialog's containing block.
+  // Navigation dismisses the workspace dialog immediately; a fading-out mask must not eat the next click.
+  return scope === 'content' ? createPortal(open ? dialog : null, document.body) : dialog
 }
 
 // -----------------------------------------------------------------------------
@@ -274,6 +289,8 @@ interface CategoryPickerProps {
   kind: 'expense' | 'income'
   /** 紧凑模式用于表单内嵌 */
   compact?: boolean
+  allowCreate?: boolean
+  onCreatingChange?: (busy: boolean) => void
 }
 
 /**
@@ -284,10 +301,49 @@ interface CategoryPickerProps {
  * 而两级平铺一次就能看到全部叶子。分类超过两级时只展示前两级，
  * 更深的层级通过搜索到达（P2 补搜索）。
  */
-export function CategoryPicker({ value, onChange, kind, compact }: CategoryPickerProps) {
+export function CategoryPicker({ value, onChange, kind, compact, allowCreate = false, onCreatingChange }: CategoryPickerProps) {
   const { t } = useI18n()
-  const { tree } = useLedger()
+  const { tree, refresh } = useLedger()
   const [expanded, setExpanded] = useState<number | null>(null)
+  const [creating, setCreating] = useState(false)
+  const [name, setName] = useState('')
+  const [parentId, setParentId] = useState<number | null>(null)
+  const [creatingBusy, setCreatingBusy] = useState(false)
+  const [createError, setCreateError] = useState<string | null>(null)
+  const createInFlight = useRef(false)
+  const activeKind = useRef(kind)
+  activeKind.current = kind
+  useEffect(() => {
+    setCreating(false)
+    setName('')
+    setParentId(null)
+    setCreateError(null)
+    setExpanded(null)
+  }, [kind])
+
+  const createCategory = async () => {
+    if (!name.trim() || createInFlight.current) return
+    createInFlight.current = true
+    setCreatingBusy(true)
+    onCreatingChange?.(true)
+    setCreateError(null)
+    try {
+      const parent = nodes.find((node) => node.id === parentId)
+      const item = await api.createCategory({ name: name.trim(), kind, parent_id: parentId,
+        icon: parent?.icon ?? 'tag', color: parent?.color ?? 'accent' })
+      await refresh()
+      if (activeKind.current === kind) onChange(item.id)
+      setCreating(false)
+      setName('')
+    } catch (cause) {
+      setCreateError(cause instanceof ApiError && cause.code === 'conflict'
+        ? t('ledger.categoryNameTaken') : cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      createInFlight.current = false
+      setCreatingBusy(false)
+      onCreatingChange?.(false)
+    }
+  }
 
   const nodes = kind === 'expense' ? tree.expense : tree.income
   const visible = useMemo(() => nodes.filter((node) => !node.is_hidden), [nodes])
@@ -305,6 +361,29 @@ export function CategoryPicker({ value, onChange, kind, compact }: CategoryPicke
 
   return (
     <div className={compact ? 'space-y-1' : 'space-y-2'}>
+      {allowCreate ? <div className="border-b border-separator/60 pb-2">
+        {!creating ? <button type="button" className="ab-btn-ghost !text-accent" onClick={() => {
+          setParentId(expanded); setCreateError(null); setCreating(true)
+        }}><Icon name="plus" size={14} />{t('ledger.newCategory')}</button> :
+          <div className="space-y-2 rounded-ab-sm bg-surface-2 p-2" onKeyDown={(event) => {
+            event.stopPropagation()
+            if (event.key === 'Enter') { event.preventDefault(); void createCategory() }
+          }}>
+            <input className="ab-input" aria-label={t('ledger.categoryName')} value={name} maxLength={80}
+              placeholder={t('ledger.categoryName')} autoFocus disabled={creatingBusy}
+              onChange={(event) => setName(event.target.value)} />
+            <select className="ab-input" aria-label={t('ledger.parentCategory')} value={parentId ?? ''}
+              disabled={creatingBusy} onChange={(event) => setParentId(event.target.value ? Number(event.target.value) : null)}>
+              <option value="">{t('ledger.rootCategory')}</option>
+              {visible.map((node) => <option key={node.id} value={node.id}>{node.name}</option>)}
+            </select>
+            {createError ? <p role="alert" className="text-ab-footnote text-negative">{createError}</p> : null}
+            <div className="flex justify-end gap-2">
+              <button type="button" className="ab-btn-secondary" disabled={creatingBusy} onClick={() => setCreating(false)}>{t('common.cancel')}</button>
+              <button type="button" className="ab-btn-primary" disabled={creatingBusy || !name.trim()} onClick={() => void createCategory()}>{t('common.save')}</button>
+            </div>
+          </div>}
+      </div> : null}
       {visible.map((node) => {
         const isOpen = expanded === node.id
         const selectedInside = node.id === value || node.children.some((c) => c.id === value)

@@ -69,7 +69,7 @@ _logger = logging.getLogger(__name__)
 #: schema 版本。外部 API 消费它时需要能判断结构是否变了
 SCHEMA_VERSION = "accountbook.report/1"
 
-KINDS = ("daily", "weekly", "monthly", "yearly", "custom")
+KINDS = ("daily", "weekly", "monthly", "quarterly", "yearly", "custom")
 
 #: 一期最多多少天。年报 366 天没问题，但"自定义区间"必须有个上限，
 #: 否则一次请求能把整库拉出来
@@ -114,6 +114,13 @@ def resolve_period(
         first = today.replace(day=1)
         last = today.replace(day=monthrange(today.year, today.month)[1])
         return first, last
+    if kind == "quarterly":
+        anchor = start or today
+        first = date(anchor.year, ((anchor.month - 1) // 3) * 3 + 1, 1)
+        last = add_months(first, 3) - timedelta(days=1)
+        if end is not None and end != last:
+            raise ValidationError("季报结束日期必须为该自然季度末日", field="end")
+        return first, last
     # yearly
     return today.replace(month=1, day=1), today.replace(month=12, day=31)
 
@@ -131,8 +138,11 @@ def _shift_year_back(start: date, end: date, kind: str) -> tuple[date, date]:
     return add_months(start, -12), add_months(end, -12)
 
 
-def _previous_period(start: date, end: date) -> tuple[date, date]:
-    """环比区间：紧邻上一期，**等长**。"""
+def _previous_period(start: date, end: date, kind: str = "custom") -> tuple[date, date]:
+    """Calendar reports compare complete calendar periods; custom ranges keep equal days."""
+    months = {"monthly": 1, "quarterly": 3, "yearly": 12}.get(kind)
+    if months:
+        return add_months(start, -months), start - timedelta(days=1)
     span = (end - start).days + 1
     previous_end = start - timedelta(days=1)
     return previous_end - timedelta(days=span - 1), previous_end
@@ -143,6 +153,8 @@ def _label(kind: str, start: date, end: date) -> str:
         return start.isoformat()
     if kind == "monthly":
         return f"{start.year} 年 {start.month} 月"
+    if kind == "quarterly":
+        return f"{start.year} 年 Q{(start.month - 1) // 3 + 1} 季度"
     if kind == "yearly":
         return f"{start.year} 年"
     if kind == "weekly":
@@ -263,7 +275,7 @@ def _period_totals(session: Session, start: date, end: date) -> dict[str, int]:
 def _section_overview(
     session: Session, start: date, end: date, kind: str, totals: dict[str, int]
 ) -> dict[str, Any]:
-    previous_start, previous_end = _previous_period(start, end)
+    previous_start, previous_end = _previous_period(start, end, kind)
     previous = _period_totals(session, previous_start, previous_end)
     year_start, year_end = _shift_year_back(start, end, kind)
     year_ago = _period_totals(session, year_start, year_end)
@@ -909,7 +921,53 @@ def _section_payroll(session: Session, start: date, end: date) -> dict[str, Any]
     return {"key": "payroll", "title": "薪酬与五险一金", "blocks": blocks}
 
 
-def _section_insights(session: Session, start: date, end: date, totals: dict[str, int]) -> dict[str, Any]:
+def _section_quarters(session: Session, start: date, end: date) -> dict[str, Any]:
+    """Descriptive comparisons using the same CNY transaction totals as the report."""
+    from statistics import pstdev
+
+    def row(first: date, last: date, kind: str, label: str) -> dict[str, Any]:
+        current = _period_totals(session, first, last)
+        before = _period_totals(session, *_previous_period(first, last, kind))
+        last_year = _period_totals(session, *_shift_year_back(first, last, kind))
+        return {"period": label, **current,
+            "expense_mom": _ratio_delta(current["expense_minor"], before["expense_minor"]),
+            "expense_yoy": _ratio_delta(current["expense_minor"], last_year["expense_minor"]),
+            "saving_rate": current["net_minor"] / current["income_minor"] if current["income_minor"] > 0 else None}
+
+    quarters = []
+    for index in range(4):
+        first = date(start.year, index * 3 + 1, 1)
+        quarters.append(row(first, add_months(first, 3) - timedelta(days=1), "quarterly", f"Q{index + 1}"))
+    months = []
+    for index in range(3):
+        first = add_months(start, index)
+        months.append(row(first, add_months(first, 1) - timedelta(days=1), "monthly", f"{first.month} 月"))
+    expenses = [item["expense_minor"] for item in months]
+    mean = sum(expenses) / 3
+    columns = [{"key": "period", "label": "期间"},
+        {"key": "income_minor", "label": "收入", "format": "money", "align": "right"},
+        {"key": "expense_minor", "label": "支出", "format": "money", "align": "right"},
+        {"key": "net_minor", "label": "结余", "format": "money", "align": "right"},
+        {"key": "expense_mom", "label": "支出环比", "format": "percent", "align": "right"},
+        {"key": "expense_yoy", "label": "支出同比", "format": "percent", "align": "right"},
+        {"key": "saving_rate", "label": "结余率", "format": "percent", "align": "right"}]
+    return {"key": "comparisons", "title": "季度比较与月度拆解", "blocks": [
+        _note("季度按自然季度、月份按自然月比较；环比为上一季度或上月，同比为去年同期。基期为零时显示 —，不编造增长率。"),
+        _note("全年四季均展示已登记流水，包含预记的未来流水；未结束季度和未来季度不代表完整结果，比较时请留意记账覆盖范围。"),
+        _table(columns, quarters, title=f"{start.year} 年 Q1–Q4 对比"),
+        *[_chart("bar", {"points": [{"name": item["period"], "value_minor": item[key]} for item in quarters]}, title=title)
+            for key, title in (("income_minor", "季度收入"), ("expense_minor", "季度支出"), ("net_minor", "季度结余"))],
+        _table(columns, months, title="本季度逐月比较"),
+        _chart("line", {"points": [{"name": item["period"], "value_minor": item["expense_minor"]} for item in months]}, title="本季度月度支出走势"),
+        _metrics([_money_metric("monthly_expense_mean", "月均支出", round(mean)),
+            {"key": "expense_cv", "label": "月度支出波动系数", "kind": "percent",
+                "value": pstdev(expenses) / mean if mean > 0 else None, "delta_ratio": None,
+                "delta_label": "", "tone": "neutral", "hint": "3 个月支出的总体标准差 ÷ 月均支出"}]),
+        _note("结余率 =（收入 − 支出）÷ 收入；无收入时不计算。波动系数仅描述这 3 个月的离散程度，未结束月份会影响结果，不用于预测或投资判断。"),
+    ]}
+
+
+def _section_insights(session: Session, start: date, end: date, totals: dict[str, int], kind: str = "custom") -> dict[str, Any]:
     """规则驱动的洞察（离线，不依赖任何外部服务）。"""
     insights: list[dict[str, Any]] = []
 
@@ -941,7 +999,7 @@ def _section_insights(session: Session, start: date, end: date, totals: dict[str
             )
 
     # 分类突增（与上一期比）
-    previous_start, previous_end = _previous_period(start, end)
+    previous_start, previous_end = _previous_period(start, end, kind)
     # 复用 `_breakdown_rows` 而不是自己再拼一遍：`category_totals` 返回的是
     # `[(分类 id, 金额)]` 元组，两处各写一次"元组 → 带名字的字典"的转换，
     # 就必然有一处会写成 `row["name"]`（我第一版就是这么错的）。
@@ -1100,8 +1158,10 @@ def build_report(
         "trend": lambda: _section_kline(session, start, end),
         "calendar": lambda: _section_calendar(session, start, end),
         "payroll": lambda: _section_payroll(session, start, end),
-        "insights": lambda: _section_insights(session, start, end, totals),
+        "insights": lambda: _section_insights(session, start, end, totals, kind),
     }
+    if kind == "quarterly":
+        builders = {"overview": builders.pop("overview"), "comparisons": lambda: _section_quarters(session, start, end), **builders}
     selected = [key for key in builders if include is None or key in include]
     sections = [builders[key]() for key in selected]
 
@@ -1180,6 +1240,7 @@ def section_keys() -> list[str]:
     """可选的节名。界面用它来让用户挑要哪些节。"""
     return [
         "overview",
+        "comparisons",
         "breakdown",
         "accounts",
         "budgets",

@@ -40,6 +40,7 @@ export function MetricsPage() {
     return (
       <Card flush>
         <EmptyState icon="alert" title={t('metrics.loadFailed')} body={error} />
+        <div className="p-4 text-center"><button type="button" className="ab-btn-secondary" onClick={() => void load()}>{t('common.retry')}</button></div>
       </Card>
     )
   }
@@ -67,6 +68,11 @@ export function MetricsPage() {
             </div>
           ))}
         </dl>
+      </Card>
+
+      <Card title={t('metrics.scopeTitle')}>
+        <p className="text-ab-footnote leading-relaxed text-label-2">{t('metrics.scopeBody')}</p>
+        <p className="mt-3 rounded-ab-sm bg-surface-2 p-3 text-ab-footnote leading-relaxed text-label-2">{t('metrics.exampleBody')}</p>
       </Card>
 
       <Card title={t('metrics.paramsTitle')}>
